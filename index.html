@@ -200,6 +200,8 @@ footer{color:var(--muted); font-size:12px; padding:10px 4px 30px; line-height:1.
 
 <!-- 通达信每日收盘数据（由自动化任务 15:30 生成写入，格式：window.TDX_QUOTES={date, time, stocks:{code:{name,price,close,ma5,ma10}}}） -->
 <script src="quotes.js"></script>
+<!-- WPS 文档周度更新探测结果（由 scripts/probe_wps_updates.py 每周五生成） -->
+<script src="wps_doc_updates.js"></script>
 
 <script>
 /* ============ 初始数据：来自 2026-10-12 截图 ============ */
@@ -746,20 +748,55 @@ function renameDoc(i, v){
 }
 function renderDocs(){
   const docs = state.docs||[];
-  let html = `<div class="sechead"><h3>📎 每日思考WPS链接</h3>
-    <span class="note-inline">共 ${docs.length} 篇文档 ｜ 文档名称点击可直接修改，自动保存到本机</span></div>`;
+  const wu = window.WPS_DOC_UPDATES || {};
+  const recs = wu.docs || [];
+  const weeks = wu.weeks || [];
+  const curWeek = wu.currentWeek || "";
+  const recOf = d => recs.find(x=>x.url===d.url) || recs.find(x=>x.name===d.name) || null;
+  const nUpdated = docs.filter(d=>{const r=recOf(d); return r && r.ok && r.week===curWeek;}).length;
+  let html = `<div class="sechead"><h3>📎 每日思考WPS链接 · 周度更新监控</h3>
+    <span class="note-inline">共 ${docs.length} 篇文档 ｜ 本周已更新 <b>${nUpdated}</b> 篇 ｜ 最近探测 ${wu.checkedAt||"—"} ｜ 文档名称点击可直接修改</span>
+    <span class="badge b-ok">本周已更新 ${nUpdated}</span><span class="badge b-warn">本周未更新 ${docs.length-nUpdated}</span></div>`;
   if(!docs.length) return html + `<div class="empty-hint">暂无文档链接。</div>`;
+  if(!recs.length) html += `<div class="empty-hint">尚无探测数据：运行 scripts/probe_wps_updates.py 后刷新页面。</div>`;
+
   html += `<div class="pf"><div class="pf-body" style="padding-top:6px;">
   <table>
-    <thead><tr><th style="width:56px;">#</th><th style="width:34%;">文档名称（可修改）</th><th>链接</th></tr></thead>
-    <tbody>${docs.map((d,i)=>`
-      <tr>
+    <thead><tr><th style="width:42px;">#</th><th style="width:26%;">文档名称（可修改）</th><th style="width:15%;">最近修改</th><th style="width:10%;">修改人</th><th style="width:7%;">版本</th><th style="width:11%;">本周状态</th><th>链接</th></tr></thead>
+    <tbody>${docs.map((d,i)=>{
+      const r = recOf(d);
+      let st = `<span class="tag tag-hold">未探测</span>`;
+      if(r && !r.ok) st = `<span class="tag tag-stop">探测失败</span>`;
+      else if(r && r.week===curWeek) st = `<span class="tag tag-win">本周已更新</span>`;
+      else if(r) st = `<span class="tag tag-hold">本周未更新</span>`;
+      return `<tr>
         <td>${i+1}</td>
         <td><b contenteditable="true" spellcheck="false" class="docname" title="点击即可修改名称，失焦自动保存" onblur="renameDoc(${i}, this.innerText)">${d.name}</b></td>
+        <td>${r ? (r.modifyDate||"—") : "—"}</td>
+        <td>${r ? (r.modifier||"—") : "—"}</td>
+        <td>${r && r.version!=null ? "v"+r.version : "—"}</td>
+        <td>${st}</td>
         <td><a href="${d.url}" target="_blank" rel="noopener" class="doclink">🔗 打开</a><span class="note-inline" style="margin-left:10px;">${d.url}</span></td>
-      </tr>`).join("")}
+      </tr>`;
+    }).join("")}
     </tbody>
   </table></div></div>`;
+
+  if(weeks.length){
+    html += `<div class="sechead"><h4>📊 每周更新记录</h4>
+      <span class="note-inline">✅=当周检测到修改（依据 WPS 修改时间/版本）；—=当周无修改记录</span></div>
+    <div class="pf"><div class="pf-body" style="padding-top:6px; overflow-x:auto;">
+    <table>
+      <thead><tr><th style="width:26%;">文档</th>${weeks.map(w=>`<th>${weekLabel(w)}</th>`).join("")}</tr></thead>
+      <tbody>${docs.map(d=>{
+        const url = d.url;
+        return `<tr><td><b>${d.name}</b></td>${weeks.map(w=>{
+          const h = (wu.history||{})[url] && wu.history[url][w];
+          return `<td>${h ? `<span title="${h.date}｜${h.modifier||"—"}｜v${h.version}">✅</span>` : "—"}</td>`;
+        }).join("")}</tr>`;
+      }).join("")}</tbody>
+    </table></div></div>`;
+  }
   return html;
 }
 
